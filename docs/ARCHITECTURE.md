@@ -1,6 +1,6 @@
 <!-- diagram-meta
-  last-validated: 2026-11-20
-  validated-commit: 01fa898
+  last-validated: 2026-12-03
+  validated-commit: 0ddadc3
   covers: [src/**, contracts/**]
   generated-by: manual
 -->

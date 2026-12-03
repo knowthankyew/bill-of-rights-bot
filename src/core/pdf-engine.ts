@@ -11,7 +11,7 @@ if (typeof (Promise as any).withResolvers !== 'function') {
   };
 }
 
-import * as pdfjsLib from 'pdfjs-dist';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { performLocalOcr, registerBurnHook } from './ocr-engine';
 
 export interface PdfProgressInfo {
@@ -305,6 +305,7 @@ export async function renderPageToBlob(page: any, dpi = DEFAULT_DPI): Promise<Bl
 
   try {
     const renderTask = page.render({
+      canvas,
       canvasContext: context,
       viewport,
       annotationMode: 0, // 0 = AnnotationMode.DISABLE (no interactive or external annotation rendering)
@@ -362,14 +363,18 @@ export async function extractTextFromPdf(
 
   const cMapUrl = new URL(`${normalizedBase}pdfjs/cmaps/`, origin).href;
   const standardFontDataUrl = new URL(`${normalizedBase}pdfjs/standard_fonts/`, origin).href;
+  const iccUrl = new URL(`${normalizedBase}pdfjs/iccs/`, origin).href;
+  const wasmUrl = new URL(`${normalizedBase}pdfjs/wasm/`, origin).href;
 
   ensurePromiseWithResolvers();
+  // pdfjs-dist v6 permanently removed dynamic eval() from font parsing (former isEvalSupported option)
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(rawBuffer),
     cMapUrl,
     cMapPacked: true,
     standardFontDataUrl,
-    isEvalSupported: false,
+    iccUrl,
+    wasmUrl,
     useSystemFonts: false,
     disableFontFace: true,  // Crucial: Renders glyphs via vector paths; no DOM @font-face injection
     disableRange: true,     // Pure in-memory ArrayBuffer; disable HTTP byte-range checks

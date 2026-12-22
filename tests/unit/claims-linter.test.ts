@@ -1,4 +1,9 @@
+/// <reference types="node" />
 import { describe, it, expect } from 'vitest';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   auditZeroEgress,
   auditStatutoryParity,
@@ -9,6 +14,21 @@ import {
   scanSourceForNetworkPrimitives,
 // @ts-expect-error - ESM audit script without bundled declaration
 } from '../../scripts/audit-claims.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+function countUnitTestsInRepo(): number {
+  const unitTestsDir = resolve(__dirname, '.');
+  const testFiles = readdirSync(unitTestsDir).filter((f) => f.endsWith('.test.ts') || f.endsWith('.test.js'));
+  let count = 0;
+  for (const file of testFiles) {
+    const code = readFileSync(resolve(unitTestsDir, file), 'utf-8');
+    const itMatches = code.match(/\bit(?:\.only|\.skip)?\s*\(/g) || [];
+    count += itMatches.length;
+  }
+  return count;
+}
 
 describe('BillOfRightsBot Claims & Privacy Invariant Linter (claims-linter.test.ts)', () => {
   it('enforces zero remote egress and strict loopback-only CSP invariant', () => {
@@ -98,10 +118,74 @@ describe('BillOfRightsBot Claims & Privacy Invariant Linter (claims-linter.test.
     expect(errors).toEqual([]);
   });
 
-  it('verifies Portfolio Master Brief parity if brief is present', () => {
-    const errors: string[] = [];
-    auditPortfolioMasterBrief(errors, { requireBrief: false });
-    expect(errors).toEqual([]);
+  it('verifies Portfolio Master Brief parity deterministically via synthetic fixtures and checks real brief when present', () => {
+    const actualCount = countUnitTestsInRepo();
+    expect(actualCount).toBeGreaterThan(0);
+
+    const tempDir = mkdtempSync(join(tmpdir(), 'bor-brief-parity-'));
+    try {
+      const matchingBriefPath = join(tempDir, 'MATCHING_BRIEF.md');
+      writeFileSync(
+        matchingBriefPath,
+        `| **\`bill-of-rights-bot\`** | \`knowthankyew/bill-of-rights-bot\` | React 19, Vite, TS | \`npm audit\` + ${actualCount}/${actualCount} Unit Tests |`,
+        'utf-8'
+      );
+      const matchErrors: string[] = [];
+      const matchChecked = auditPortfolioMasterBrief(matchErrors, {
+        requireBrief: true,
+        overrideBriefPath: matchingBriefPath,
+      });
+      expect(matchChecked).toBe(true);
+      expect(matchErrors).toEqual([]);
+
+      const driftedCount = actualCount + 7;
+      const driftedBriefPath = join(tempDir, 'DRIFTED_BRIEF.md');
+      writeFileSync(
+        driftedBriefPath,
+        `| **\`bill-of-rights-bot\`** | \`knowthankyew/bill-of-rights-bot\` | React 19, Vite, TS | \`npm audit\` + ${driftedCount}/${driftedCount} Unit Tests |`,
+        'utf-8'
+      );
+      const driftErrors: string[] = [];
+      const driftChecked = auditPortfolioMasterBrief(driftErrors, {
+        requireBrief: true,
+        overrideBriefPath: driftedBriefPath,
+      });
+      expect(driftChecked).toBe(false);
+      expect(driftErrors).toHaveLength(1);
+      expect(driftErrors[0]).toContain('Portfolio Brief Drift');
+      expect(driftErrors[0]).toContain(`${driftedCount}/${driftedCount}`);
+      expect(driftErrors[0]).toContain(`${actualCount} tests`);
+
+      const missingEntryBriefPath = join(tempDir, 'MISSING_ENTRY_BRIEF.md');
+      writeFileSync(missingEntryBriefPath, '# Portfolio Brief\nNo matching repository entry.\n', 'utf-8');
+      const missingEntryErrors: string[] = [];
+      const missingEntryChecked = auditPortfolioMasterBrief(missingEntryErrors, {
+        requireBrief: true,
+        overrideBriefPath: missingEntryBriefPath,
+      });
+      expect(missingEntryChecked).toBe(false);
+      expect(missingEntryErrors).toHaveLength(1);
+      expect(missingEntryErrors[0]).toContain('Could not find bill-of-rights-bot test inventory count');
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+
+    const devBriefPath = resolve(__dirname, '../../../KNOWTHANKYEW_PORTFOLIO_MASTER_BRIEF.md');
+    const repoBriefPath = resolve(__dirname, '../../KNOWTHANKYEW_PORTFOLIO_MASTER_BRIEF.md');
+    const realBriefPresent = existsSync(devBriefPath) || existsSync(repoBriefPath);
+    const requireRealBrief = Boolean(process.env.CI);
+
+    const realErrors: string[] = [];
+    const realChecked = auditPortfolioMasterBrief(realErrors, {
+      requireBrief: requireRealBrief,
+    });
+    if (realBriefPresent || requireRealBrief) {
+      expect(realChecked).toBe(true);
+      expect(realErrors).toEqual([]);
+    } else {
+      expect(realChecked).toBe(false);
+      expect(realErrors).toEqual([]);
+    }
   });
 
   it('fails if Portfolio Master Brief is required but missing', () => {

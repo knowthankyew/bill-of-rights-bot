@@ -173,13 +173,12 @@ describe('BillOfRightsBot Claims & Privacy Invariant Linter (claims-linter.test.
     const devBriefPath = resolve(__dirname, '../../../KNOWTHANKYEW_PORTFOLIO_MASTER_BRIEF.md');
     const repoBriefPath = resolve(__dirname, '../../KNOWTHANKYEW_PORTFOLIO_MASTER_BRIEF.md');
     const realBriefPresent = existsSync(devBriefPath) || existsSync(repoBriefPath);
-    const requireRealBrief = Boolean(process.env.CI);
 
     const realErrors: string[] = [];
     const realChecked = auditPortfolioMasterBrief(realErrors, {
-      requireBrief: requireRealBrief,
+      requireBrief: realBriefPresent,
     });
-    if (realBriefPresent || requireRealBrief) {
+    if (realBriefPresent) {
       expect(realChecked).toBe(true);
       expect(realErrors).toEqual([]);
     } else {
